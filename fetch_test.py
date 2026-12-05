@@ -90,7 +90,36 @@ def check_prices() -> list[dict]:
     return rows
 
 
+LOCAL_HOLDINGS = Path("data/ACWI_holdings.csv")
+
+
+def holdings_as_of(text: str) -> str:
+    """Datum uit de regel 'Fund Holdings as of' van de iShares-CSV."""
+    for line in text.splitlines()[:15]:
+        if line.lstrip("﻿").startswith("Fund Holdings as of"):
+            return line.split(",", 1)[1].strip().strip('"')
+    return "onbekend"
+
+
+def summarize(text: str, bron: str) -> dict:
+    df = parse_holdings(text)
+    sectors = df.groupby("Sector")["Weight (%)"].sum().sort_values(ascending=False)
+    return {"ok": True, "aantal": len(df), "sectoren": sectors.round(2).to_dict(),
+            "bron": bron, "datum": holdings_as_of(text)}
+
+
 def check_holdings() -> dict:
+    """Eerst het bestand dat je zelf uploadt; anders een downloadpoging."""
+    if LOCAL_HOLDINGS.exists():
+        try:
+            text = LOCAL_HOLDINGS.read_bytes().decode("utf-8-sig", errors="replace")
+            return summarize(text, f"bestand {LOCAL_HOLDINGS}")
+        except Exception as exc:
+            return {"ok": False, "fout": f"{LOCAL_HOLDINGS} niet leesbaar: {exc}"[:600]}
+    return download_holdings()
+
+
+def download_holdings() -> dict:
     import requests
 
     headers = {
@@ -107,9 +136,7 @@ def check_holdings() -> dict:
         session.get(PRODUCT_URL, timeout=60)
         resp = session.get(HOLDINGS_URL, timeout=60)
         resp.raise_for_status()
-        df = parse_holdings(resp.content.decode("utf-8-sig", errors="replace"))
-        sectors = df.groupby("Sector")["Weight (%)"].sum().sort_values(ascending=False)
-        return {"ok": True, "aantal": len(df), "sectoren": sectors.round(2).to_dict()}
+        return summarize(resp.content.decode("utf-8-sig", errors="replace"), "download iShares")
     except Exception as exc:
         info = ""
         if resp is not None:
@@ -131,7 +158,8 @@ def render(prices: list[dict], holdings: dict) -> str:
     if holdings["ok"]:
         sector_rows = "".join(f"<tr><td>{html.escape(s)}</td><td>{w:.1f}%</td></tr>"
                               for s, w in holdings["sectoren"].items())
-        holdings_html = (f"<p>✓ {holdings['aantal']} aandelen ingelezen.</p>"
+        holdings_html = (f"<p>✓ {holdings['aantal']} aandelen ingelezen uit {html.escape(holdings['bron'])}, "
+                         f"stand van {html.escape(holdings['datum'])}.</p>"
                          f"<table><tr><th>Sector</th><th>Gewicht</th></tr>{sector_rows}</table>")
     else:
         holdings_html = f"<p class=bad>✗ Holdings niet gelezen: {html.escape(holdings['fout'])}</p>"
