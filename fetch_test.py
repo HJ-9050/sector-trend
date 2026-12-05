@@ -14,9 +14,14 @@ from pathlib import Path
 
 import pandas as pd
 
+PRODUCT_URL = (
+    "https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf"
+    "?siteEntryPassthrough=true"
+)
 HOLDINGS_URL = (
     "https://www.ishares.com/us/products/239600/ishares-msci-acwi-etf/"
     "1467271812596.ajax?fileType=csv&fileName=ACWI_holdings&dataType=fund"
+    "&siteEntryPassthrough=true"
 )
 
 # Een of twee grote aandelen per beurs, plus benchmark, sector-ETF en valuta.
@@ -95,7 +100,12 @@ def check_holdings() -> dict:
     }
     resp = None
     try:
-        resp = requests.get(HOLDINGS_URL, timeout=60, headers=headers)
+        session = requests.Session()
+        session.headers.update(headers)
+        # Eerst de productpagina bezoeken: zet de cookies die iShares verwacht
+        # en slaat de keuzepagina voor het type belegger over.
+        session.get(PRODUCT_URL, timeout=60)
+        resp = session.get(HOLDINGS_URL, timeout=60)
         resp.raise_for_status()
         df = parse_holdings(resp.content.decode("utf-8-sig", errors="replace"))
         sectors = df.groupby("Sector")["Weight (%)"].sum().sort_values(ascending=False)
