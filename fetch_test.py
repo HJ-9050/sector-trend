@@ -46,8 +46,9 @@ TEST_TICKERS = {
 
 def parse_holdings(text: str) -> pd.DataFrame:
     """Lees de iShares holdings-CSV en houd alleen de aandelen over."""
-    lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.startswith("Ticker,")), None)
+    lines = [line.lstrip("﻿") for line in text.splitlines()]
+    start = next((i for i, line in enumerate(lines)
+                  if line.replace('"', "").startswith("Ticker,")), None)
     if start is None:
         raise ValueError("Geen holdings-tabel gevonden (formaat gewijzigd of toegang geweigerd)")
     body = []
@@ -87,14 +88,25 @@ def check_prices() -> list[dict]:
 def check_holdings() -> dict:
     import requests
 
+    headers = {
+        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"),
+        "Accept": "text/csv,text/plain,*/*",
+    }
+    resp = None
     try:
-        resp = requests.get(HOLDINGS_URL, timeout=60, headers={"User-Agent": "Mozilla/5.0"})
+        resp = requests.get(HOLDINGS_URL, timeout=60, headers=headers)
         resp.raise_for_status()
-        df = parse_holdings(resp.text)
+        df = parse_holdings(resp.content.decode("utf-8-sig", errors="replace"))
         sectors = df.groupby("Sector")["Weight (%)"].sum().sort_values(ascending=False)
         return {"ok": True, "aantal": len(df), "sectoren": sectors.round(2).to_dict()}
     except Exception as exc:
-        return {"ok": False, "fout": str(exc)[:200]}
+        info = ""
+        if resp is not None:
+            info = (f" | HTTP {resp.status_code}, type {resp.headers.get('Content-Type', '?')}, "
+                    f"url {resp.url[:80]}, begin: {resp.text[:300]!r}")
+        print("Holdings-diagnose:" + info)
+        return {"ok": False, "fout": (str(exc) + info)[:600]}
 
 
 def render(prices: list[dict], holdings: dict) -> str:
