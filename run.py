@@ -1,0 +1,164 @@
+"""Dagelijkse run: sectorkoersen ophalen, ranking berekenen, pagina publiceren.
+
+Fase 1: top-down, met per sector een MSCI World-sector-ETF op Xetra (in EUR).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import html
+from pathlib import Path
+
+import pandas as pd
+
+from fetch_test import check_holdings
+from indicators import relative_line, snapshot
+
+# Per sector kandidaat-tickers (Xetra, EUR); de eerste met genoeg historiek wordt gebruikt.
+SECTOR_ETFS = {
+    "Informatietechnologie": ["XDWT.DE"],
+    "Gezondheidszorg": ["XDWH.DE"],
+    "Financials": ["XDWF.DE"],
+    "Duurzame consumptie": ["XDWC.DE"],
+    "Basisconsumptie": ["XDWS.DE"],
+    "Industrie": ["XDWI.DE"],
+    "Energie": ["XDW0.DE"],
+    "Materialen": ["XDWM.DE"],
+    "Nutsbedrijven": ["XDWU.DE"],
+    "Communicatiediensten": ["XWTS.DE"],
+    "Vastgoed": ["IQQ6.DE"],  # benadering: FTSE EPRA-index, geen MSCI World-sector-ETF gevonden
+}
+BENCHMARK = ["IUSQ.DE", "EUNL.DE"]  # iShares MSCI ACWI (Xetra); reserve: MSCI World
+TOP_N, EXIT_RANK = 3, 5
+
+
+def download(tickers: list[str]) -> pd.DataFrame:
+    import yfinance as yf
+
+    data = yf.download(tickers, period="5y", auto_adjust=True, progress=False, threads=True)
+    close = data["Close"] if "Close" in data else data
+    if isinstance(close, pd.Series):
+        close = close.to_frame(tickers[0])
+    return close
+
+
+def pick(close: pd.DataFrame, candidates: list[str]) -> str | None:
+    for t in candidates:
+        if t in close and close[t].notna().sum() > 260:
+            return t
+    return None
+
+
+def pct(x: float) -> str:
+    return f"{x * 100:+.1f}%"
+
+
+def sparkline(series: pd.Series, w: int = 120, h: int = 32) -> str:
+    s = series.dropna()
+    lo, hi = s.min(), s.max()
+    span = (hi - lo) or 1
+    pts = " ".join(f"{i * w / (len(s) - 1):.1f},{h - (v - lo) / span * h:.1f}" for i, v in enumerate(s))
+    color = "#1e7b34" if s.iloc[-1] >= s.iloc[0] else "#b3261e"
+    base = h - (100 - lo) / span * h
+    return (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" aria-hidden="true">'
+            f'<line x1="0" x2="{w}" y1="{base:.1f}" y2="{base:.1f}" stroke="#ccc" stroke-dasharray="2,2"/>'
+            f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.6"/></svg>')
+
+
+def render(snap: pd.DataFrame, prev_rank: pd.Series, lines: dict, used: dict,
+           missing: list[str], holdings: dict, asof: str) -> str:
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    cards = []
+    for name, r in snap.iterrows():
+        prev = prev_rank.get(name)
+        if prev is None or pd.isna(prev):
+            move = ""
+        elif prev > r.rang:
+            move = f"▲{int(prev - r.rang)}"
+        elif prev < r.rang:
+            move = f"▼{int(r.rang - prev)}"
+        else:
+            move = "="
+        in_top = r.rang <= TOP_N and r.boven_200d
+        trend = "boven 200d" if r.boven_200d else "onder 200d"
+        cards.append(f"""
+<div class="card{' top' if in_top else ''}">
+ <div class="row"><span class="rank">{r.rang}</span><span class="name">{html.escape(name)}</span>
+  <span class="move">{move}</span></div>
+ <div class="row small">score {r.score:+.2f} · {r.kwadrant} · <span class="{'up' if r.boven_200d else 'down'}">{trend}</span></div>
+ <div class="row small">1m {pct(r.ret_1m)} · 3m {pct(r.ret_3m)} · 6m {pct(r.ret_6m)} · 12m {pct(r.ret_12m)}</div>
+ <div class="row small">vs ACWI 12m {sparkline(lines[name])} <span class="tick">{used[name]}</span></div>
+</div>""")
+    top = [n for n, r in snap.iterrows() if r.rang <= TOP_N and r.boven_200d]
+    warn = (f"<p class=down>Geen koersen voor: {html.escape(', '.join(missing))}</p>" if missing else "")
+    if holdings.get("ok"):
+        hold = (f"<p class=small>Index: {holdings['aantal']} aandelen, stand {html.escape(holdings['datum'])}. "
+                + " · ".join(f"{html.escape(s)} {w:.1f}%" for s, w in holdings["sectoren"].items()) + "</p>")
+    else:
+        hold = f"<p class=down>Holdings niet gelezen: {html.escape(holdings.get('fout', '?'))}</p>"
+    return f"""<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sectoren">
+<title>Sector-trend</title>
+<style>
+body{{font-family:-apple-system,system-ui,sans-serif;margin:14px;color:#1a1a1a;background:#fafaf7}}
+h1{{font-size:1.25rem;margin:0}} h2{{font-size:1rem;margin:1.4em 0 .4em}}
+.card{{background:#fff;border:1px solid #e3e3dc;border-radius:10px;padding:10px 12px;margin:8px 0}}
+.card.top{{border:2px solid #1e7b34}}
+.row{{display:flex;align-items:center;gap:8px;flex-wrap:wrap}}
+.rank{{font-weight:700;font-size:1.1rem;width:1.6em}} .name{{font-weight:600;flex:1}}
+.move{{font-size:.85rem;color:#555}} .small{{font-size:.82rem;color:#444;margin-top:4px}}
+.up{{color:#1e7b34}} .down{{color:#b3261e}} .tick{{color:#999;font-size:.75rem}}
+.signal{{background:#eef6ef;border-radius:10px;padding:10px 12px}}
+</style></head><body>
+<h1>Sector-trend MSCI</h1>
+<div class="small">Koersen t/m {asof} · bijgewerkt {stamp}</div>
+<h2>Signaal</h2>
+<div class="signal small">Top {TOP_N} boven hun 200-daags gemiddelde: <b>{html.escape(', '.join(top) or 'geen')}</b>.
+Regel: erin bij top {TOP_N}, eruit buiten top {EXIT_RANK} of onder het 200-daags gemiddelde; herschikken maandelijks.
+Pijltjes tonen de verandering tegenover 5 handelsdagen geleden.</div>
+{warn}
+<h2>Ranking</h2>
+{''.join(cards)}
+<h2>Index</h2>
+{hold}
+<p class=small>Informatie, geen beleggingsadvies. Vastgoed is een benadering (FTSE EPRA).</p>
+</body></html>"""
+
+
+def main() -> None:
+    all_tickers = sorted({t for c in SECTOR_ETFS.values() for t in c} | set(BENCHMARK))
+    close = download(all_tickers)
+    bench_t = pick(close, BENCHMARK)
+    if bench_t is None:
+        raise SystemExit("Geen benchmarkkoersen; run gestopt.")
+    used, missing = {}, []
+    for sector, cands in SECTOR_ETFS.items():
+        t = pick(close, cands)
+        if t:
+            used[sector] = t
+        else:
+            missing.append(sector)
+    prices = pd.DataFrame({s: close[t] for s, t in used.items()})
+    bench = close[bench_t]
+    valid = bench.notna()
+    prices, bench = prices[valid], bench[valid]
+
+    snap = snapshot(prices, bench)
+    prev = snapshot(prices.iloc[:-5], bench.iloc[:-5])["rang"]
+    lines = {s: relative_line(prices[s], bench) for s in snap.index}
+    asof = prices.index[-1].date().isoformat()
+
+    out = Path("site")
+    out.mkdir(exist_ok=True)
+    (out / "index.html").write_text(
+        render(snap, prev, lines, used, missing, check_holdings(), asof), encoding="utf-8")
+    snap.round(4).to_csv(out / "ranking.csv")
+    print(snap[["rang", "score", "kwadrant", "boven_200d", "ret_3m", "ret_12m"]].round(3).to_string())
+    if missing:
+        print("Geen koersen voor:", ", ".join(missing))
+
+
+if __name__ == "__main__":
+    main()
