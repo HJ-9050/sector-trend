@@ -12,6 +12,7 @@ import pandas as pd
 
 from fetch_test import check_holdings
 from indicators import relative_line, snapshot
+import backtest_page
 
 # Per sector kandidaat-tickers (Xetra, EUR); de eerste met genoeg historiek wordt gebruikt.
 SECTOR_ETFS = {
@@ -34,7 +35,7 @@ TOP_N, EXIT_RANK = 3, 5
 def download(tickers: list[str]) -> pd.DataFrame:
     import yfinance as yf
 
-    data = yf.download(tickers, period="5y", auto_adjust=True, progress=False, threads=True)
+    data = yf.download(tickers, period="max", auto_adjust=True, progress=False, threads=True)
     close = data["Close"] if "Close" in data else data
     if isinstance(close, pd.Series):
         close = close.to_frame(tickers[0])
@@ -121,6 +122,7 @@ Pijltjes tonen de verandering tegenover 5 handelsdagen geleden.</div>
 {warn}
 <h2>Ranking</h2>
 {''.join(cards)}
+<p class=small><a href="backtest.html">Backtest van deze regel →</a></p>
 <h2>Index</h2>
 {hold}
 <p class=small>Informatie, geen beleggingsadvies. Vastgoed is een benadering (FTSE EPRA).</p>
@@ -155,6 +157,12 @@ def main() -> None:
     (out / "index.html").write_text(
         render(snap, prev, lines, used, missing, check_holdings(), asof), encoding="utf-8")
     snap.round(4).to_csv(out / "ranking.csv")
+    try:
+        result = backtest_page.run_all(prices, bench)
+        (out / "backtest.html").write_text(backtest_page.render(result), encoding="utf-8")
+    except Exception as exc:  # de ranking moet ook verschijnen als de backtest faalt
+        (out / "backtest.html").write_text(f"<p>Backtest mislukt: {html.escape(str(exc))}</p>", encoding="utf-8")
+        print("Backtest mislukt:", exc)
     print(snap[["rang", "score", "kwadrant", "boven_200d", "ret_3m", "ret_12m"]].round(3).to_string())
     if missing:
         print("Geen koersen voor:", ", ".join(missing))
