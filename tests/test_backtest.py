@@ -5,10 +5,11 @@ import pytest
 from backtest import choose_holdings, metrics, run_backtest
 
 
-def snap_of(order, below=()):
-    """Mini-snapshot: sectoren in rangvolgorde, optioneel enkele onder hun 200d."""
+def snap_of(order, below=(), lagging=()):
+    """Mini-snapshot in rangvolgorde; `below` onder hun 200d, `lagging` 6 maanden slechter dan ACWI."""
     return pd.DataFrame({"rang": range(1, len(order) + 1),
-                         "boven_200d": [s not in below for s in order]}, index=order)
+                         "boven_200d": [s not in below for s in order],
+                         "rs_6m": [-0.02 if s in lagging else 0.03 for s in order]}, index=order)
 
 
 def test_choose_starts_with_top3():
@@ -35,6 +36,17 @@ def test_choose_drops_holding_below_200d():
 def test_choose_leaves_slot_empty_when_nothing_qualifies():
     held = choose_holdings(snap_of(list("ABCDEF"), below=set("BCDEF")), [])
     assert held == ["A"]
+
+
+def test_choose_requires_6m_outperformance_to_enter():
+    held = choose_holdings(snap_of(list("ABCDEF"), lagging={"B"}), [])
+    assert held == ["A", "C"]
+
+
+def test_choose_keeps_holding_that_lags_acwi_over_6m():
+    # verkopen gebeurt niet op de 6-maandenvoorwaarde
+    held = choose_holdings(snap_of(list("ABCDEF"), lagging={"B"}), ["A", "B", "C"])
+    assert held == ["A", "B", "C"]
 
 
 def test_metrics_on_known_series():

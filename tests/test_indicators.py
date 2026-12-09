@@ -52,3 +52,16 @@ def test_snapshot_skips_sector_with_too_little_history():
 ])
 def test_quadrant(rs, mom, expected):
     assert quadrant(rs, mom) == expected
+
+
+def test_snapshot_rs_6m_and_3y():
+    prices, bench = make_prices(800)
+    snap = snapshot(prices, bench)
+    assert snap.loc["Stijger", "rs_6m"] == pytest.approx((1.002 / 1.0005) ** 126 - 1, rel=1e-9)
+    assert snap.loc["Daler", "rs_6m"] < 0
+    assert snap.loc["Stijger", "ret_3j"] == pytest.approx(1.002 ** 756 - 1, rel=1e-9)
+
+
+def test_snapshot_3y_missing_when_history_short():
+    prices, bench = make_prices(300)
+    assert snapshot(prices, bench)["ret_3j"].isna().all()
