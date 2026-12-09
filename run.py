@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from fetch_test import check_holdings
-from indicators import relative_line, snapshot
+from indicators import D36M, relative_line, snapshot
 import backtest_page
 
 # Per sector kandidaat-tickers (Xetra, EUR); de eerste met genoeg historiek wordt gebruikt.
@@ -50,7 +50,12 @@ def pick(close: pd.DataFrame, candidates: list[str]) -> str | None:
 
 
 def pct(x: float) -> str:
-    return f"{x * 100:+.1f}%"
+    return "–" if pd.isna(x) else f"{x * 100:+.1f}%"
+
+
+def can_enter(r) -> bool:
+    """Instapvoorwaarde: top 3, boven 200-daags gemiddelde, 6 maanden beter dan ACWI."""
+    return r.rang <= TOP_N and bool(r.boven_200d) and r.rs_6m > 0
 
 
 def sparkline(series: pd.Series, w: int = 120, h: int = 32) -> str:
@@ -79,17 +84,18 @@ def render(snap: pd.DataFrame, prev_rank: pd.Series, lines: dict, used: dict,
             move = f"▼{int(r.rang - prev)}"
         else:
             move = "="
-        in_top = r.rang <= TOP_N and r.boven_200d
+        in_top = can_enter(r)
         trend = "boven 200d" if r.boven_200d else "onder 200d"
         cards.append(f"""
 <div class="card{' top' if in_top else ''}">
  <div class="row"><span class="rank">{r.rang}</span><span class="name">{html.escape(name)}</span>
   <span class="move">{move}</span></div>
  <div class="row small">score {r.score:+.2f} · {r.kwadrant} · <span class="{'up' if r.boven_200d else 'down'}">{trend}</span></div>
- <div class="row small">1m {pct(r.ret_1m)} · 3m {pct(r.ret_3m)} · 6m {pct(r.ret_6m)} · 12m {pct(r.ret_12m)}</div>
- <div class="row small">vs ACWI 12m {sparkline(lines[name])} <span class="tick">{used[name]}</span></div>
+ <div class="row small">1m {pct(r.ret_1m)} · 3m {pct(r.ret_3m)} · 6m {pct(r.ret_6m)} · 12m {pct(r.ret_12m)} · 3j {pct(r.ret_3j)}</div>
+ <div class="row small">vs ACWI 6m <span class="{'up' if r.rs_6m > 0 else 'down'}">{pct(r.rs_6m)}</span></div>
+ <div class="row small">vs ACWI 3j {sparkline(lines[name])} <span class="tick">{used[name]}</span></div>
 </div>""")
-    top = [n for n, r in snap.iterrows() if r.rang <= TOP_N and r.boven_200d]
+    top = [n for n, r in snap.iterrows() if can_enter(r)]
     warn = (f"<p class=down>Geen koersen voor: {html.escape(', '.join(missing))}</p>" if missing else "")
     if holdings.get("ok"):
         hold = (f"<p class=small>Index: {holdings['aantal']} aandelen, stand {html.escape(holdings['datum'])}. "
@@ -116,8 +122,8 @@ h1{{font-size:1.25rem;margin:0}} h2{{font-size:1rem;margin:1.4em 0 .4em}}
 <h1>Sector-trend MSCI</h1>
 <div class="small">Koersen t/m {asof} · bijgewerkt {stamp}</div>
 <h2>Signaal</h2>
-<div class="signal small">Top {TOP_N} boven hun 200-daags gemiddelde: <b>{html.escape(', '.join(top) or 'geen')}</b>.
-Regel: erin bij top {TOP_N}, eruit buiten top {EXIT_RANK} of onder het 200-daags gemiddelde; herschikken maandelijks.
+<div class="signal small">Komen nu in aanmerking om te kopen: <b>{html.escape(', '.join(top) or 'geen')}</b>.
+Regel: kopen bij top {TOP_N}, boven het 200-daags gemiddelde én over 6 maanden beter dan ACWI; verkopen buiten top {EXIT_RANK} of onder het 200-daags gemiddelde; herschikken maandelijks.
 Pijltjes tonen de verandering tegenover 5 handelsdagen geleden.</div>
 {warn}
 <h2>Ranking</h2>
@@ -149,7 +155,7 @@ def main() -> None:
 
     snap = snapshot(prices, bench)
     prev = snapshot(prices.iloc[:-5], bench.iloc[:-5])["rang"]
-    lines = {s: relative_line(prices[s], bench) for s in snap.index}
+    lines = {s: relative_line(prices[s], bench, D36M) for s in snap.index}
     asof = prices.index[-1].date().isoformat()
 
     out = Path("site")
@@ -163,7 +169,7 @@ def main() -> None:
     except Exception as exc:  # de ranking moet ook verschijnen als de backtest faalt
         (out / "backtest.html").write_text(f"<p>Backtest mislukt: {html.escape(str(exc))}</p>", encoding="utf-8")
         print("Backtest mislukt:", exc)
-    print(snap[["rang", "score", "kwadrant", "boven_200d", "ret_3m", "ret_12m"]].round(3).to_string())
+    print(snap[["rang", "score", "kwadrant", "boven_200d", "ret_3m", "ret_12m", "rs_6m", "ret_3j"]].round(3).to_string())
     if missing:
         print("Geen koersen voor:", ", ".join(missing))
 

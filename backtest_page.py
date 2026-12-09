@@ -110,7 +110,7 @@ a{{color:#1e5bb8}}
 {_table(curves, None)}
 <h2>Aannames</h2>
 <ul class=small>
-<li>Maandelijks herschikken op de laatste handelsdag; erin bij top 3 boven 200-daags gemiddelde, eruit buiten top 5 of onder 200-daags gemiddelde; lege plaatsen naar ACWI.</li>
+<li>Maandelijks herschikken op de laatste handelsdag; kopen bij top 3, boven 200-daags gemiddelde én over 6 maanden beter dan ACWI; verkopen buiten top 5 of onder 200-daags gemiddelde; lege plaatsen naar ACWI.</li>
 <li>Koersen van de Xtrackers MSCI World-sector-ETF's en iShares MSCI ACWI op Xetra (EUR, kapitaliserend: dividenden en fondskosten zitten in de koers).</li>
 <li>Kosten per verhandelde euro: beurstaks (0,12% of 1,32%, afhankelijk van de registratie van de ETF bij de FSMA) plus {OTHER_COSTS * 100:.2f}% voor spread en makelaarsloon. Omloop: {result['turnover'] * 100:.0f}% van de portefeuille per jaar.</li>
 <li>Geen belasting op meerwaarden of dividenden meegerekend. Vastgoed is een benadering (FTSE EPRA). De sector-ETF's bestaan pas sinds 2016, dus de periode is kort en bevat weinig marktcycli.</li>

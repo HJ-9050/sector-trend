@@ -1,7 +1,8 @@
 """Backtest van de sectorrotatie tegenover MSCI ACWI.
 
 Regel (zoals in het plan): op de laatste handelsdag van elke maand
-- een sector komt erin als hij in de top 3 staat en boven zijn 200-daags gemiddelde ligt;
+- een sector komt erin als hij in de top 3 staat, boven zijn 200-daags gemiddelde ligt
+  en het over de laatste 6 maanden beter deed dan ACWI;
 - een gehouden sector blijft zolang hij in de top 5 staat en boven zijn 200-daags gemiddelde ligt;
 - elke plaats weegt 1/3; een lege plaats gaat naar de benchmark (ACWI).
 Kosten: per verhandelde euro `cost_rate` (beurstaks + spread + makelaarsloon), bij aan- en verkoop.
@@ -22,7 +23,7 @@ def choose_holdings(snap: pd.DataFrame, prev: list[str], top_n: int = 3, exit_ra
     for s in ok.sort_values("rang").index:
         if len(keep) >= top_n:
             break
-        if s not in keep and ok.loc[s, "rang"] <= top_n:
+        if s not in keep and ok.loc[s, "rang"] <= top_n and ok.loc[s, "rs_6m"] > 0:
             keep.append(s)
     return sorted(keep, key=lambda s: snap.loc[s, "rang"])
 
