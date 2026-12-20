@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sector-trend · schuifstrategie</title>
+<style>
+.viz-root{color-scheme:light;--surface-0:#fafaf7;--surface-1:#ffffff;--border:#e3e3dc;--grid:#ececE6;
+ --text-primary:#191919;--text-secondary:#666666;--series-1:#257de0;--series-2:#f47230;--neutral:#9a9a9a}
+@media (prefers-color-scheme:dark){.viz-root{color-scheme:dark;--surface-0:#111111;--surface-1:#191919;--border:#333333;
+ --grid:#2a2a2a;--text-primary:#efefef;--text-secondary:#9c9c9c;--series-1:#338ced;--series-2:#e76624;--neutral:#777777}}
+body{margin:0}
+.viz-root{font-family:-apple-system,system-ui,sans-serif;background:var(--surface-0);color:var(--text-primary);padding:14px;min-height:100vh;box-sizing:border-box}
+h1{font-size:1.25rem;margin:0} h2{font-size:1rem;margin:1.3em 0 .4em}
+a{color:var(--series-1)} .small{font-size:.82rem;color:var(--text-secondary)}
+.panel{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0}
+.ctl{margin:10px 0}.ctl label{display:flex;justify-content:space-between;font-size:.88rem}
+.ctl output{font-weight:600}.ctl input{width:100%;height:28px}
+.seg{display:flex;gap:6px;margin-top:6px}.seg button{flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);
+ background:var(--surface-1);color:var(--text-primary);font-size:.85rem}
+.seg button[aria-pressed=true]{border:2px solid var(--series-1);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:.8rem}
+td,th{padding:5px 3px;border-bottom:1px solid var(--border);text-align:right;font-weight:normal}
+th{color:var(--text-secondary)} td:first-child,th:first-child{text-align:left}
+.verdict{font-size:.9rem;line-height:1.4}
+.legend{display:flex;gap:14px;font-size:.8rem;color:var(--text-secondary);margin-top:4px}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
+#tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;
+ padding:5px 7px;font-size:.75rem;display:none;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.chartbox{position:relative}
+</style></head>
+<body><div class="viz-root">
+<a href="./" class="small">← ranking</a>
+<h1>Schuifstrategie</h1>
+<div class="small" id="period"></div>
+
+<div class="panel">
+ <div class="ctl"><label for="k">Wissels per tijdstap <output id="kv"></output></label>
+  <input id="k" type="range" min="1" max="5" step="1" value="1"></div>
+ <div class="ctl"><label for="n">Maanden beter/slechter dan ACWI <output id="nv"></output></label>
+  <input id="n" type="range" min="1" max="12" step="1" value="6"></div>
+ <div class="ctl"><label for="step">Tijdstap <output id="stepv"></output></label>
+  <input id="step" type="range" min="1" max="6" step="1" value="1"></div>
+ <div class="ctl"><label for="floor">Minimum bij verkopen <output id="floorv"></output></label>
+  <input id="floor" type="range" min="0" max="100" step="10" value="50"></div>
+ <div class="small">Beurstaks</div>
+ <div class="seg" id="costs"></div>
+</div>
+
+<h2>Resultaat</h2>
+<div class="panel verdict" id="verdict"></div>
+
+<h2>Waarde van 1 euro</h2>
+<div class="panel chartbox" id="chartbox">
+ <svg id="chart" width="100%" viewBox="0 0 340 190" role="img" aria-label="Waarde van strategie en ACWI"></svg>
+ <div id="tip"></div>
+ <div class="legend"><span><i class="sw" style="background:var(--series-1)"></i>Schuifstrategie</span>
+  <span><i class="sw" style="background:var(--neutral)"></i>MSCI ACWI</span></div>
+</div>
+
+<h2>Kerncijfers</h2>
+<div class="panel"><table id="stats"></table><div class="small" id="costline" style="margin-top:6px"></div></div>
+
+<h2>Positie nu tegenover ACWI</h2>
+<div class="small">Verschil in procentpunt tussen het gewicht in de strategie en in ACWI.</div>
+<div class="panel"><svg id="bars" width="100%" role="img" aria-label="Over- en onderweging per sector"></svg>
+ <div class="legend"><span><i class="sw" style="background:var(--series-1);height:8px"></i>overwogen</span>
+  <span><i class="sw" style="background:var(--series-2);height:8px"></i>onderwogen</span></div>
+ <table id="weights" style="margin-top:8px"></table></div>
+
+<h2>Regel en aannames</h2>
+<ul class="small">
+ <li>Start met alle sectoren op hun gewicht in ACWI. Elke tijdstap hoogstens het gekozen aantal wissels.</li>
+ <li>Verkocht wordt de slechtste sector tegenover ACWI over de gekozen maanden, als hij achterbleef en nog boven zijn minimum staat. Overwogen: terug naar zijn ACWI-gewicht; anders naar het minimum (percentage van zijn ACWI-gewicht). Het gewicht gaat naar de beste sector die het beter deed dan ACWI.</li>
+ <li>Het minimum geldt bij verkopen; door koersbewegingen kan een gewicht daarna nog wat zakken.</li>
+ <li>Historische ACWI-gewichten zijn benaderd door de huidige gewichten terug te rekenen met de sectorkoersen.</li>
+ <li>Kosten per verhandelde euro: beurstaks plus 0,15% spread en makelaarsloon, bij aan- en verkoop. Geen belasting op meerwaarden of dividenden. Vastgoed is een benadering (FTSE EPRA).</li>
+ <li>Kies instellingen op de periode tot en met 2021 en beoordeel ze op 2022–nu. Historische resultaten zijn geen garantie; dit is geen beleggingsadvies.</li>
+</ul>
+</div>
+
+<script type="module">
+import { runShift, benchEquity, metrics } from "./shift.js";
+
+const $ = (id) => document.getElementById(id);
+const pct = (x, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
+const data = await (await fetch("data.json", { cache: "no-store" })).json();
+const dates = data.dates.slice(data.start).map((d) => new Date(d));
+const cutIdx = dates.findLastIndex((d) => d <= new Date(data.cut));
+const costNames = Object.keys(data.costs);
+let costKey = costNames[0];
+
+function fmtMonth(d) { return d.toLocaleDateString("nl-BE", { month: "short", year: "numeric" }); }
+$("period").textContent = `${fmtMonth(dates[0])} – ${fmtMonth(dates.at(-1))} · maandkoersen`;
+
+for (const name of costNames) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { costKey = name; update(); };
+  $("costs").append(b);
+}
+
+function params() {
+  return { k: +$("k").value, n: +$("n").value, step: +$("step").value,
+           floor: +$("floor").value / 100, costRate: data.costs[costKey] };
+}
+
+function segMetrics(eq, part) {
+  const seg = part === 0 ? eq.slice(0, cutIdx + 1) : part === 1 ? eq.slice(cutIdx) : eq;
+  return seg.length > 12 ? metrics(seg) : null;
+}
+
+function drawChart(strat, bench) {
+  const W = 340, H = 170, svg = $("chart");
+  const all = strat.concat(bench), lo = Math.min(...all), hi = Math.max(...all);
+  const x = (i) => (i / (strat.length - 1)) * W;
+  const y = (v) => 8 + (H - 8) - ((v - lo) / (hi - lo)) * (H - 8);
+  const path = (s) => s.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const cx = x(cutIdx);
+  const grid = [lo, (lo + hi) / 2, hi].map((v) =>
+    `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>` +
+    `<text x="2" y="${Math.max(10, y(v) - 3)}" font-size="9" fill="var(--text-secondary)">${v.toFixed(2)}</text>`).join("");
+  svg.innerHTML = grid +
+    `<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" stroke="var(--text-secondary)" stroke-dasharray="3,3" opacity=".5"/>` +
+    `<text x="${cx + 3}" y="${H + 14}" font-size="9" fill="var(--text-secondary)">test vanaf 2022</text>` +
+    `<text x="0" y="${H + 14}" font-size="9" fill="var(--text-secondary)">${fmtMonth(dates[0])}</text>` +
+    `<path d="${path(bench)}" fill="none" stroke="var(--neutral)" stroke-width="2" stroke-linejoin="round"/>` +
+    `<path d="${path(strat)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>` +
+    `<line id="cross" y1="0" y2="${H}" stroke="var(--text-secondary)" visibility="hidden"/>` +
+    `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
+  const tip = $("tip"), box = $("chartbox");
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(strat.length - 1, Math.round(((ev.clientX - r.left) / r.width) * (strat.length - 1))));
+    const px = (x(i) / W) * r.width;
+    const c = $("cross"); c.setAttribute("x1", x(i)); c.setAttribute("x2", x(i)); c.setAttribute("visibility", "visible");
+    tip.innerHTML = `${fmtMonth(dates[i])}<br>Strategie ${strat[i].toFixed(2)}<br>ACWI ${bench[i].toFixed(2)}`;
+    tip.style.display = "block";
+    tip.style.left = `${Math.min(px + 8, r.width - 120)}px`; tip.style.top = "8px";
+  };
+  const hit = $("hit");
+  hit.onpointermove = move; hit.onpointerdown = move;
+  hit.onpointerleave = () => { tip.style.display = "none"; $("cross").setAttribute("visibility", "hidden"); };
+}
+
+function drawPosition(w, a) {
+  const rows = data.sectors.map((s, i) => ({ s, w: w[i], a: a[i], d: w[i] - a[i] }))
+    .sort((p, q) => q.d - p.d);
+  const W = 340, rowH = 20, mid = 170, max = Math.max(0.01, ...rows.map((r) => Math.abs(r.d)));
+  const svg = $("bars");
+  svg.setAttribute("viewBox", `0 0 ${W} ${rows.length * rowH}`);
+  svg.innerHTML = `<line x1="${mid}" x2="${mid}" y1="0" y2="${rows.length * rowH}" stroke="var(--text-secondary)" opacity=".5"/>` +
+    rows.map((r, i) => {
+      const len = (Math.abs(r.d) / max) * 110, yy = i * rowH;
+      const x0 = r.d >= 0 ? mid : mid - len;
+      const fill = r.d >= 0 ? "var(--series-1)" : "var(--series-2)";
+      const lx = r.d >= 0 ? mid - 4 : mid + 4, anchor = r.d >= 0 ? "end" : "start";
+      return `<rect x="${x0}" y="${yy + 4}" width="${Math.max(len, 0.5)}" height="${rowH - 8}" rx="3" fill="${fill}"><title>${r.s}: ${(r.d * 100).toFixed(1)} procentpunt</title></rect>` +
+        `<text x="${lx}" y="${yy + 14}" font-size="10" text-anchor="${anchor}" fill="var(--text-primary)">${r.s}</text>` +
+        `<text x="${r.d >= 0 ? x0 + len + 3 : x0 - 3}" y="${yy + 14}" font-size="9" text-anchor="${r.d >= 0 ? "start" : "end"}" fill="var(--text-secondary)">${r.d >= 0 ? "+" : ""}${(r.d * 100).toFixed(1)} pt</text>`;
+    }).join("");
+  $("weights").innerHTML = "<tr><th>Sector</th><th>Strategie</th><th>ACWI</th></tr>" +
+    rows.map((r) => `<tr><td>${r.s}</td><td>${(r.w * 100).toFixed(1)}%</td><td>${(r.a * 100).toFixed(1)}%</td></tr>`).join("");
+}
+
+function update() {
+  const p = params();
+  $("kv").textContent = p.k;
+  $("nv").textContent = `${p.n} mnd`;
+  $("stepv").textContent = p.step === 1 ? "elke maand" : `elke ${p.step} mnd`;
+  $("floorv").textContent = `${Math.round(p.floor * 100)}% van ACWI-gewicht`;
+  for (const b of $("costs").children) b.setAttribute("aria-pressed", b.textContent === costKey);
+
+  const res = runShift(data, p);
+  const bench = benchEquity(data);
+  drawChart(res.equity, bench);
+
+  const names = ["Hele periode", "T/m 2021", "2022–nu"], parts = [null, 0, 1];
+  $("stats").innerHTML = "<tr><th></th><th>Strategie /jaar</th><th>ACWI /jaar</th><th>Max. daling strat.</th><th>ACWI</th></tr>" +
+    parts.map((part, j) => {
+      const s = segMetrics(res.equity, part), b = segMetrics(bench, part);
+      if (!s) return `<tr><td>${names[j]}</td><td colspan="4">te kort</td></tr>`;
+      return `<tr><td>${names[j]}</td><td>${pct(s.cagr)}</td><td>${pct(b.cagr)}</td><td>${pct(s.maxDrawdown)}</td><td>${pct(b.maxDrawdown)}</td></tr>`;
+    }).join("");
+  const years = (res.equity.length - 1) / 12;
+  $("costline").textContent = `${res.tradeMonths.length} tijdstappen met wissels in ${years.toFixed(1)} jaar · ` +
+    `kosten samen ${(res.costsPaid * 100).toFixed(1)}% van het startbedrag`;
+
+  const s = segMetrics(res.equity, 1), b = segMetrics(bench, 1);
+  const all = metrics(res.equity), ball = metrics(bench);
+  const ok = s && b && s.cagr > b.cagr && s.maxDrawdown >= b.maxDrawdown - 0.05;
+  $("verdict").innerHTML = s ? `In de testperiode 2022–nu <b>${ok ? "haalt" : "haalt niet"}</b> deze instelling de drempel: ` +
+    `${pct(s.cagr)} per jaar tegenover ${pct(b.cagr)} voor ACWI, max. daling ${pct(s.maxDrawdown)} tegenover ${pct(b.maxDrawdown)}.` +
+    `<div class="small">Hele periode: ${pct(all.cagr)} tegenover ${pct(ball.cagr)} per jaar.</div>`
+    : "Te weinig gegevens voor de testperiode.";
+
+  const last = res.weights.at(-1), aNow = data.acwi.map((c) => c[c.length - 1]);
+  drawPosition(last, aNow);
+}
+
+for (const id of ["k", "n", "step", "floor"]) $(id).addEventListener("input", update);
+update();
+</script>
+</body></html>
