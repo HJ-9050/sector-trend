@@ -25,12 +25,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Installeren
         run: pip install -r requirements.txt
       - name: Tests
         run: python -m pytest -q
       - name: Ranking berekenen en pagina maken
         run: python run.py
+      - name: Controle sliderpagina (JavaScript = Python)
+        run: node check_shift.mjs site/data.json site/reference.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
