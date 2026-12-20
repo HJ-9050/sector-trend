@@ -13,6 +13,11 @@ import pandas as pd
 from fetch_test import check_holdings
 from indicators import D36M, relative_line, snapshot
 import backtest_page
+import json
+import shutil
+import time
+
+import shift
 
 # Per sector kandidaat-tickers (Xetra, EUR); de eerste met genoeg historiek wordt gebruikt.
 SECTOR_ETFS = {
@@ -39,6 +44,24 @@ def download(tickers: list[str]) -> pd.DataFrame:
     close = data["Close"] if "Close" in data else data
     if isinstance(close, pd.Series):
         close = close.to_frame(tickers[0])
+    return close
+
+
+def download_with_retry(tickers: list[str], tries: int = 2) -> pd.DataFrame:
+    """Alles in een keer; tickers zonder koersen daarna nog apart opnieuw proberen."""
+    close = download(tickers)
+    for _ in range(tries):
+        gaps = [t for t in tickers if t not in close or close[t].notna().sum() == 0]
+        if not gaps:
+            break
+        time.sleep(5)
+        for t in gaps:
+            try:
+                extra = download([t])
+                if t in extra and extra[t].notna().any():
+                    close = close.combine_first(extra[[t]])  # vult lege plaatsen, voegt kolom toe
+            except Exception as exc:
+                print("Opnieuw ophalen mislukt voor", t, exc)
     return close
 
 
@@ -128,16 +151,28 @@ Pijltjes tonen de verandering tegenover 5 handelsdagen geleden.</div>
 {warn}
 <h2>Ranking</h2>
 {''.join(cards)}
-<p class=small><a href="backtest.html">Backtest van deze regel →</a></p>
+<p class=small><a href="backtest.html">Backtest van deze regel →</a><br>
+<a href="shift.html">Schuifstrategie met sliders →</a></p>
 <h2>Index</h2>
 {hold}
 <p class=small>Informatie, geen beleggingsadvies. Vastgoed is een benadering (FTSE EPRA).</p>
 </body></html>"""
 
 
+def write_shift(prices: pd.DataFrame, bench: pd.Series, holdings: dict, out: Path) -> None:
+    """Data en pagina voor de schuifstrategie (rekent in de browser)."""
+    weights = holdings.get("sectoren", {}) if holdings.get("ok") else {}
+    pm, bm, acwi, _ = shift.prepare(prices, bench, weights)
+    costs = {"0,12%": 0.0012 + backtest_page.OTHER_COSTS, "1,32%": 0.0132 + backtest_page.OTHER_COSTS}
+    (out / "data.json").write_text(json.dumps(shift.export_data(pm, bm, acwi, costs, backtest_page.CUT)))
+    (out / "reference.json").write_text(json.dumps(shift.export_reference(pm, bm, acwi, costs["1,32%"])))
+    for f in ("shift.html", "shift.js"):
+        shutil.copy(Path("web") / f, out / f)
+
+
 def main() -> None:
     all_tickers = sorted({t for c in SECTOR_ETFS.values() for t in c} | set(BENCHMARK))
-    close = download(all_tickers)
+    close = download_with_retry(all_tickers)
     bench_t = pick(close, BENCHMARK)
     if bench_t is None:
         raise SystemExit("Geen benchmarkkoersen; run gestopt.")
@@ -160,8 +195,10 @@ def main() -> None:
 
     out = Path("site")
     out.mkdir(exist_ok=True)
+    holdings = check_holdings()
     (out / "index.html").write_text(
-        render(snap, prev, lines, used, missing, check_holdings(), asof), encoding="utf-8")
+        render(snap, prev, lines, used, missing, holdings, asof), encoding="utf-8")
+    write_shift(prices, bench, holdings, out)
     snap.round(4).to_csv(out / "ranking.csv")
     try:
         result = backtest_page.run_all(prices, bench)
