@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sector-trend · maandelijks beleggen</title>
+<style>
+.viz-root{color-scheme:light;--surface-0:#fafaf7;--surface-1:#ffffff;--border:#e3e3dc;--grid:#ececE6;
+ --text-primary:#191919;--text-secondary:#666666;--series-1:#257de0;--series-2:#f47230;--neutral:#9a9a9a}
+@media (prefers-color-scheme:dark){.viz-root{color-scheme:dark;--surface-0:#111111;--surface-1:#191919;--border:#333333;
+ --grid:#2a2a2a;--text-primary:#efefef;--text-secondary:#9c9c9c;--series-1:#338ced;--series-2:#e76624;--neutral:#777777}}
+body{margin:0}
+.viz-root{font-family:-apple-system,system-ui,sans-serif;background:var(--surface-0);color:var(--text-primary);padding:14px;min-height:100vh;box-sizing:border-box}
+h1{font-size:1.25rem;margin:0} h2{font-size:1rem;margin:1.3em 0 .4em}
+a{color:var(--series-1)} .small{font-size:.82rem;color:var(--text-secondary)}
+.panel{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0}
+.ctl{margin:10px 0}.ctl label{display:flex;justify-content:space-between;font-size:.88rem}
+.ctl output{font-weight:600}.ctl input[type=range]{width:100%;height:28px}
+.amount{display:flex;align-items:center;gap:8px;font-size:.88rem}
+.amount input{width:90px;padding:6px;font-size:.9rem;border:1px solid var(--border);border-radius:6px;background:var(--surface-1);color:var(--text-primary)}
+.seg{display:flex;gap:6px;margin-top:6px}.seg button{flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);
+ background:var(--surface-1);color:var(--text-primary);font-size:.85rem}
+.seg button[aria-pressed=true]{border:2px solid var(--series-1);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:.8rem}
+td,th{padding:5px 3px;border-bottom:1px solid var(--border);text-align:right;font-weight:normal}
+th{color:var(--text-secondary)} td:first-child,th:first-child{text-align:left}
+.verdict{font-size:.9rem;line-height:1.45}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.8rem;color:var(--text-secondary);margin-top:4px}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.dash{background:repeating-linear-gradient(90deg,var(--text-secondary) 0 3px,transparent 3px 6px)}
+#tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);border-radius:6px;
+ padding:5px 7px;font-size:.75rem;display:none;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.chartbox{position:relative} .buy{font-size:1rem;font-weight:600}
+</style></head>
+<body><div class="viz-root">
+<a href="./" class="small">← ranking</a>
+<h1>Maandelijks beleggen</h1>
+<div class="small" id="period"></div>
+
+<div class="panel">
+ <div class="amount"><label for="amt">Inleg per maand</label> € <input id="amt" type="number" min="10" step="10" value="500" inputmode="numeric"></div>
+ <div class="ctl"><label for="n">Maanden beter dan ACWI <output id="nv"></output></label>
+  <input id="n" type="range" min="1" max="12" step="1" value="6"></div>
+ <div class="ctl"><label for="m">Sectoren per maand <output id="mv"></output></label>
+  <input id="m" type="range" min="1" max="3" step="1" value="1"></div>
+ <div class="ctl"><label for="cap">Maximumgewicht per sector <output id="capv"></output></label>
+  <input id="cap" type="range" min="10" max="100" step="5" value="30"></div>
+ <div class="small">Beurstaks</div>
+ <div class="seg" id="costs"></div>
+</div>
+
+<h2>Deze maand kopen</h2>
+<div class="panel"><div class="buy" id="buynow"></div><div class="small" id="buynote"></div></div>
+
+<h2>Resultaat</h2>
+<div class="panel verdict" id="verdict"></div>
+
+<h2>Waarde van je portefeuille</h2>
+<div class="panel chartbox" id="chartbox">
+ <svg id="chart" width="100%" viewBox="0 0 340 190" role="img" aria-label="Waarde van strategie en ACWI met maandelijkse inleg"></svg>
+ <div id="tip"></div>
+ <div class="legend"><span><i class="sw" style="background:var(--series-1)"></i>Inlegstrategie</span>
+  <span><i class="sw" style="background:var(--neutral)"></i>Elke maand ACWI</span>
+  <span><i class="sw dash"></i>Ingelegd</span></div>
+</div>
+
+<h2>Rendement per jaar</h2>
+<div class="panel"><table id="stats"></table>
+ <div class="small" style="margin-top:6px">Tijdgewogen: het rendement los van wanneer je inlegt, vergelijkbaar met een gewone koersgrafiek.</div></div>
+
+<h2>Samenstelling nu</h2>
+<div class="panel"><table id="mix"></table></div>
+
+<h2>Regel en aannames</h2>
+<ul class="small">
+ <li>Elke maand hetzelfde bedrag. Het gaat gelijk verdeeld naar de beste sectoren tegenover ACWI over de gekozen maanden, als ze het beter deden dan ACWI en de aankoop hen niet boven het maximumgewicht brengt; dan schuift de beurt naar de volgende beste. De rest gaat naar ACWI.</li>
+ <li>Er wordt nooit verkocht. Door koersstijgingen kan een sector na een aankoop nog boven het maximum groeien.</li>
+ <li>Kosten op elke aankoop, voor beide: beurstaks plus 0,15% spread en makelaarsloon. Vaste kosten per transactie zijn niet meegerekend: kijk na wat je broker per aankoop rekent. Geen belasting meegerekend.</li>
+ <li>Maandkoersen van de sector-ETF's en iShares MSCI ACWI op Xetra (EUR). Vastgoed is een benadering (FTSE EPRA).</li>
+ <li>Kies instellingen op de periode tot en met 2021 en beoordeel ze op 2022–nu. Historische resultaten zijn geen garantie; dit is geen beleggingsadvies.</li>
+</ul>
+</div>
+
+<script type="module">
+import { runDca, benchDca } from "./dca.js";
+import { metrics } from "./shift.js";
+
+const $ = (id) => document.getElementById(id);
+const pct = (x) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
+const eur = (x) => `€ ${Math.round(x).toLocaleString("nl-BE")}`;
+const data = await (await fetch("data.json", { cache: "no-store" })).json();
+const dates = data.dates.slice(data.start).map((d) => new Date(d));
+const cutIdx = dates.findLastIndex((d) => d <= new Date(data.cut));
+const costNames = Object.keys(data.costs);
+let costKey = costNames[0];
+const fmtMonth = (d) => d.toLocaleDateString("nl-BE", { month: "short", year: "numeric" });
+$("period").textContent = `${fmtMonth(dates[0])} – ${fmtMonth(dates.at(-1))} · ${dates.length} maanden inleg`;
+
+for (const name of costNames) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { costKey = name; update(); };
+  $("costs").append(b);
+}
+
+function seg(twr, part) {
+  const s = part === 0 ? twr.slice(0, cutIdx + 1) : part === 1 ? twr.slice(cutIdx) : twr;
+  return s.length > 12 ? metrics(s) : null;
+}
+
+function drawChart(strat, bench, invested) {
+  const W = 340, H = 170, svg = $("chart");
+  const hi = Math.max(...strat, ...bench, ...invested);
+  const x = (i) => (i / (strat.length - 1)) * W;
+  const y = (v) => 8 + (H - 8) - (v / hi) * (H - 8);
+  const path = (s) => s.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const cx = x(cutIdx);
+  svg.innerHTML = [0, hi / 2, hi].map((v) =>
+      `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>` +
+      `<text x="2" y="${Math.max(10, y(v) - 3)}" font-size="9" fill="var(--text-secondary)">${eur(v)}</text>`).join("") +
+    `<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" stroke="var(--text-secondary)" stroke-dasharray="3,3" opacity=".5"/>` +
+    `<text x="${cx + 3}" y="${H + 14}" font-size="9" fill="var(--text-secondary)">test vanaf 2022</text>` +
+    `<text x="0" y="${H + 14}" font-size="9" fill="var(--text-secondary)">${fmtMonth(dates[0])}</text>` +
+    `<path d="${path(invested)}" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="4,3"/>` +
+    `<path d="${path(bench)}" fill="none" stroke="var(--neutral)" stroke-width="2" stroke-linejoin="round"/>` +
+    `<path d="${path(strat)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>` +
+    `<line id="cross" y1="0" y2="${H}" stroke="var(--text-secondary)" visibility="hidden"/>` +
+    `<rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="hit"/>`;
+  const tip = $("tip");
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(strat.length - 1, Math.round(((ev.clientX - r.left) / r.width) * (strat.length - 1))));
+    const c = $("cross"); c.setAttribute("x1", x(i)); c.setAttribute("x2", x(i)); c.setAttribute("visibility", "visible");
+    tip.innerHTML = `${fmtMonth(dates[i])}<br>Strategie ${eur(strat[i])}<br>ACWI ${eur(bench[i])}<br>Ingelegd ${eur(invested[i])}`;
+    tip.style.display = "block";
+    tip.style.left = `${Math.min((x(i) / W) * r.width + 8, r.width - 130)}px`; tip.style.top = "8px";
+  };
+  const hit = $("hit");
+  hit.onpointermove = move; hit.onpointerdown = move;
+  hit.onpointerleave = () => { tip.style.display = "none"; $("cross").setAttribute("visibility", "hidden"); };
+}
+
+function update() {
+  const amt = Math.max(1, +$("amt").value || 0);
+  const p = { n: +$("n").value, m: +$("m").value, cap: +$("cap").value / 100, costRate: data.costs[costKey] };
+  $("nv").textContent = `${p.n} mnd`;
+  $("mv").textContent = p.m;
+  $("capv").textContent = p.cap >= 1 ? "geen" : `${Math.round(p.cap * 100)}%`;
+  for (const b of $("costs").children) b.setAttribute("aria-pressed", b.textContent === costKey);
+
+  const s = runDca(data, p), b = benchDca(data, p);
+  const sv = s.value.map((v) => v * amt), bv = b.value.map((v) => v * amt), iv = s.invested.map((v) => v * amt);
+  drawChart(sv, bv, iv);
+
+  const now = s.buys.at(-1);
+  $("buynow").textContent = now.length
+    ? now.map((x) => `${x} ${eur(amt / p.m)}`).join(" · ") + (now.length < p.m ? ` · ACWI ${eur(amt * (p.m - now.length) / p.m)}` : "")
+    : `ACWI ${eur(amt)}`;
+  $("buynote").textContent = `Op basis van de slotkoersen van ${fmtMonth(dates.at(-1))}. ` +
+    `${s.buys.filter((x) => x.length).length} van de ${s.buys.length} maanden ging (een deel van) de inleg naar een sector.`;
+
+  const diff = sv.at(-1) - bv.at(-1);
+  const t = seg(s.twr, 1), tb = seg(b.twr, 1);
+  $("verdict").innerHTML = `Na ${eur(iv.at(-1))} inleg: <b>${eur(sv.at(-1))}</b> met de inlegstrategie tegenover ` +
+    `${eur(bv.at(-1))} met elke maand ACWI, dus <b>${eur(Math.abs(diff))} ${diff >= 0 ? "meer" : "minder"}</b>.` +
+    (t && tb ? `<div class="small">Testperiode 2022–nu: ${pct(t.cagr)} per jaar tegenover ${pct(tb.cagr)}; max. daling ${pct(t.maxDrawdown)} tegenover ${pct(tb.maxDrawdown)}.</div>` : "");
+
+  const names = ["Hele periode", "T/m 2021", "2022–nu"];
+  $("stats").innerHTML = "<tr><th></th><th>Strategie</th><th>ACWI</th><th>Max. daling strat.</th><th>ACWI</th></tr>" +
+    [null, 0, 1].map((part, j) => {
+      const a = seg(s.twr, part), c = seg(b.twr, part);
+      if (!a) return `<tr><td>${names[j]}</td><td colspan="4">te kort</td></tr>`;
+      return `<tr><td>${names[j]}</td><td>${pct(a.cagr)}</td><td>${pct(c.cagr)}</td><td>${pct(a.maxDrawdown)}</td><td>${pct(c.maxDrawdown)}</td></tr>`;
+    }).join("");
+
+  const total = s.value.at(-1);
+  const rows = data.sectors.map((name, i) => ({ name, v: s.sectorValuesNow[i] }))
+    .filter((r) => r.v > 1e-9).sort((a, c) => c.v - a.v);
+  rows.push({ name: "ACWI-ETF", v: s.acwiValueNow });
+  $("mix").innerHTML = "<tr><th>Positie</th><th>Waarde</th><th>Gewicht</th></tr>" +
+    rows.map((r) => `<tr><td>${r.name}</td><td>${eur(r.v * amt)}</td><td>${(r.v / total * 100).toFixed(1)}%</td></tr>`).join("");
+}
+
+for (const id of ["n", "m", "cap", "amt"]) $(id).addEventListener("input", update);
+update();
+</script>
+</body></html>
