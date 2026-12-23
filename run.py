@@ -17,6 +17,7 @@ import json
 import shutil
 import time
 
+import dca
 import shift
 
 # Per sector kandidaat-tickers (Xetra, EUR); de eerste met genoeg historiek wordt gebruikt.
@@ -152,7 +153,8 @@ Pijltjes tonen de verandering tegenover 5 handelsdagen geleden.</div>
 <h2>Ranking</h2>
 {''.join(cards)}
 <p class=small><a href="backtest.html">Backtest van deze regel →</a><br>
-<a href="shift.html">Schuifstrategie met sliders →</a></p>
+<a href="shift.html">Schuifstrategie met sliders →</a><br>
+<a href="dca.html">Maandelijks beleggen: welke ETF deze maand →</a></p>
 <h2>Index</h2>
 {hold}
 <p class=small>Informatie, geen beleggingsadvies. Vastgoed is een benadering (FTSE EPRA).</p>
@@ -166,7 +168,8 @@ def write_shift(prices: pd.DataFrame, bench: pd.Series, holdings: dict, out: Pat
     costs = {"0,12%": 0.0012 + backtest_page.OTHER_COSTS, "1,32%": 0.0132 + backtest_page.OTHER_COSTS}
     (out / "data.json").write_text(json.dumps(shift.export_data(pm, bm, acwi, costs, backtest_page.CUT)))
     (out / "reference.json").write_text(json.dumps(shift.export_reference(pm, bm, acwi, costs["1,32%"])))
-    for f in ("shift.html", "shift.js"):
+    (out / "reference_dca.json").write_text(json.dumps(dca.export_reference(pm, bm, costs["1,32%"])))
+    for f in ("shift.html", "shift.js", "dca.html", "dca.js"):
         shutil.copy(Path("web") / f, out / f)
 
 
