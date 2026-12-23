@@ -35,7 +35,7 @@ jobs:
       - name: Ranking berekenen en pagina maken
         run: python run.py
       - name: Controle sliderpagina (JavaScript = Python)
-        run: node check_shift.mjs site/data.json site/reference.json
+        run: node check_shift.mjs site/data.json site/reference.json site/reference_dca.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
