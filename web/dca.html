@@ -37,14 +37,17 @@ th{color:var(--text-secondary)} td:first-child,th:first-child{text-align:left}
 
 <div class="panel">
  <div class="amount"><label for="amt">Inleg per maand</label> € <input id="amt" type="number" min="10" step="10" value="500" inputmode="numeric"></div>
+ <div class="ctl"><label for="every">Kopen <output id="everyv"></output></label>
+  <input id="every" type="range" min="1" max="6" step="1" value="1"></div>
  <div class="ctl"><label for="n">Maanden beter dan ACWI <output id="nv"></output></label>
   <input id="n" type="range" min="1" max="12" step="1" value="6"></div>
- <div class="ctl"><label for="m">Sectoren per maand <output id="mv"></output></label>
+ <div class="ctl"><label for="m">Sectoren per aankoop <output id="mv"></output></label>
   <input id="m" type="range" min="1" max="3" step="1" value="1"></div>
  <div class="ctl"><label for="cap">Maximumgewicht per sector <output id="capv"></output></label>
   <input id="cap" type="range" min="10" max="100" step="5" value="30"></div>
- <div class="small">Beurstaks</div>
- <div class="seg" id="costs"></div>
+ <div class="small">Beurs bij Bolero (bepaalt het makelaarsloon)</div>
+ <div class="seg" id="markets"></div>
+ <div class="small" id="ordercost" style="margin-top:8px"></div>
 </div>
 
 <h2>Deze maand kopen</h2>
@@ -58,7 +61,7 @@ th{color:var(--text-secondary)} td:first-child,th:first-child{text-align:left}
  <svg id="chart" width="100%" viewBox="0 0 340 190" role="img" aria-label="Waarde van strategie en ACWI met maandelijkse inleg"></svg>
  <div id="tip"></div>
  <div class="legend"><span><i class="sw" style="background:var(--series-1)"></i>Inlegstrategie</span>
-  <span><i class="sw" style="background:var(--neutral)"></i>Elke maand ACWI</span>
+  <span><i class="sw" style="background:var(--neutral)"></i>ACWI in hetzelfde ritme</span>
   <span><i class="sw dash"></i>Ingelegd</span></div>
 </div>
 
@@ -73,39 +76,42 @@ th{color:var(--text-secondary)} td:first-child,th:first-child{text-align:left}
 <ul class="small">
  <li>Elke maand hetzelfde bedrag. Het gaat gelijk verdeeld naar de beste sectoren tegenover ACWI over de gekozen maanden, als ze het beter deden dan ACWI en de aankoop hen niet boven het maximumgewicht brengt; dan schuift de beurt naar de volgende beste. De rest gaat naar ACWI.</li>
  <li>Er wordt nooit verkocht. Door koersstijgingen kan een sector na een aankoop nog boven het maximum groeien.</li>
- <li>Kosten op elke aankoop, voor beide: beurstaks plus 0,15% spread en makelaarsloon. Vaste kosten per transactie zijn niet meegerekend: kijk na wat je broker per aankoop rekent. Geen belasting meegerekend.</li>
- <li>Maandkoersen van de sector-ETF's en iShares MSCI ACWI op Xetra (EUR). Vastgoed is een benadering (FTSE EPRA).</li>
+ <li>Elke maand wordt het bedrag opzijgezet; om de gekozen aantal maanden wordt alles in één keer belegd. Tussendoor staat het als cash, zonder rente.</li>
+ <li>Kosten per order, voor beide: makelaarsloon volgens de tarieven van Bolero vanaf januari 2026 (Euronext of Duitsland; boven € 2.500 per begonnen schijf van € 10.000), beurstaks 0,12% en 0,05% spread. Elke sector en het ACWI-deel is een apart order.</li>
+ <li>ETF's: Xtrackers MSCI World-sector UCITS ETF 1C en SPDR MSCI ACWI UCITS ETF, kapitaliserend en niet bij de FSMA geregistreerd (beurstaks 0,12%, geen roerende voorheffing zolang je niet verkoopt). Vastgoed wordt niet gekocht: de enige benadering keert dividenden uit.</li>
+ <li>Geen meerwaardebelasting meegerekend: die valt pas bij verkoop (10% boven de jaarlijkse vrijstelling).</li>
  <li>Kies instellingen op de periode tot en met 2021 en beoordeel ze op 2022–nu. Historische resultaten zijn geen garantie; dit is geen beleggingsadvies.</li>
 </ul>
 </div>
 
 <script type="module">
-import { runDca, benchDca } from "./dca.js";
+import { runDca, benchDca, boleroFee, TOB, SPREAD } from "./dca.js";
 import { metrics } from "./shift.js";
 
 const $ = (id) => document.getElementById(id);
 const pct = (x) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 const eur = (x) => `€ ${Math.round(x).toLocaleString("nl-BE")}`;
+const eur2 = (x) => `€ ${x.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const data = await (await fetch("data.json", { cache: "no-store" })).json();
+const noBuy = data.no_buy || [];
 const dates = data.dates.slice(data.start).map((d) => new Date(d));
 const cutIdx = dates.findLastIndex((d) => d <= new Date(data.cut));
-const costNames = Object.keys(data.costs);
-let costKey = costNames[0];
+const MARKETS = { euronext: "Euronext", duitsland: "Duitsland (Xetra)" };
+let market = "euronext";
 const fmtMonth = (d) => d.toLocaleDateString("nl-BE", { month: "short", year: "numeric" });
 $("period").textContent = `${fmtMonth(dates[0])} – ${fmtMonth(dates.at(-1))} · ${dates.length} maanden inleg`;
 
-for (const name of costNames) {
+for (const [key, label] of Object.entries(MARKETS)) {
   const b = document.createElement("button");
-  b.textContent = name;
-  b.onclick = () => { costKey = name; update(); };
-  $("costs").append(b);
+  b.textContent = label; b.dataset.key = key;
+  b.onclick = () => { market = key; update(); };
+  $("markets").append(b);
 }
 
 function seg(twr, part) {
   const s = part === 0 ? twr.slice(0, cutIdx + 1) : part === 1 ? twr.slice(cutIdx) : twr;
   return s.length > 12 ? metrics(s) : null;
 }
-
 function drawChart(strat, bench, invested) {
   const W = 340, H = 170, svg = $("chart");
   const hi = Math.max(...strat, ...bench, ...invested);
@@ -139,47 +145,60 @@ function drawChart(strat, bench, invested) {
 }
 
 function update() {
-  const amt = Math.max(1, +$("amt").value || 0);
-  const p = { n: +$("n").value, m: +$("m").value, cap: +$("cap").value / 100, costRate: data.costs[costKey] };
+  const amount = Math.max(10, +$("amt").value || 0);
+  const p = { n: +$("n").value, m: +$("m").value, cap: +$("cap").value / 100, amount,
+              every: +$("every").value, market, noBuy };
+  $("everyv").textContent = p.every === 1 ? "elke maand" : `om de ${p.every} maanden`;
   $("nv").textContent = `${p.n} mnd`;
   $("mv").textContent = p.m;
   $("capv").textContent = p.cap >= 1 ? "geen" : `${Math.round(p.cap * 100)}%`;
-  for (const b of $("costs").children) b.setAttribute("aria-pressed", b.textContent === costKey);
+  for (const b of $("markets").children) b.setAttribute("aria-pressed", b.dataset.key === market);
+
+  const order = amount * p.every, part = order / p.m;
+  const fee = boleroFee(part, market), tax = part * TOB;
+  $("ordercost").textContent = `Per order van ${eur(part)}: makelaarsloon ${eur2(fee)} + beurstaks ${eur2(tax)} = ` +
+    `${((fee + tax) / part * 100).toFixed(2)}% van het order.`;
 
   const s = runDca(data, p), b = benchDca(data, p);
-  const sv = s.value.map((v) => v * amt), bv = b.value.map((v) => v * amt), iv = s.invested.map((v) => v * amt);
-  drawChart(sv, bv, iv);
+  drawChart(s.value, b.value, s.invested);
 
   const now = s.buys.at(-1);
-  $("buynow").textContent = now.length
-    ? now.map((x) => `${x} ${eur(amt / p.m)}`).join(" · ") + (now.length < p.m ? ` · ACWI ${eur(amt * (p.m - now.length) / p.m)}` : "")
-    : `ACWI ${eur(amt)}`;
+  const lastIsBuy = (dates.length - 1) % p.every === 0;
+  $("buynow").textContent = !lastIsBuy ? "Deze maand niets kopen: bedrag opzijzetten"
+    : now.length
+      ? now.map((x) => `${x} ${eur(part)}`).join(" · ") + (now.length < p.m ? ` · ACWI ${eur(part * (p.m - now.length))}` : "")
+      : `ACWI ${eur(order)}`;
   $("buynote").textContent = `Op basis van de slotkoersen van ${fmtMonth(dates.at(-1))}. ` +
-    `${s.buys.filter((x) => x.length).length} van de ${s.buys.length} maanden ging (een deel van) de inleg naar een sector.`;
+    `Sectoren: Xtrackers MSCI World-sector 1C; ACWI: SPDR MSCI ACWI. ` +
+    `${s.buys.filter((x) => x.length).length} van de ${Math.ceil(dates.length / p.every)} aankoopmomenten ging (een deel) naar een sector.`;
 
+  const sv = s.value, bv = b.value, iv = s.invested;
   const diff = sv.at(-1) - bv.at(-1);
   const t = seg(s.twr, 1), tb = seg(b.twr, 1);
   $("verdict").innerHTML = `Na ${eur(iv.at(-1))} inleg: <b>${eur(sv.at(-1))}</b> met de inlegstrategie tegenover ` +
-    `${eur(bv.at(-1))} met elke maand ACWI, dus <b>${eur(Math.abs(diff))} ${diff >= 0 ? "meer" : "minder"}</b>.` +
+    `${eur(bv.at(-1))} met ACWI in hetzelfde ritme, dus <b>${eur(Math.abs(diff))} ${diff >= 0 ? "meer" : "minder"}</b>.` +
+    `<div class="small">Kosten samen: ${eur(s.costsPaid)} in ${s.orders} orders (${(s.costsPaid / iv.at(-1) * 100).toFixed(2)}% van de inleg) ` +
+    `tegenover ${eur(b.costsPaid)} in ${b.orders} orders voor ACWI.</div>` +
     (t && tb ? `<div class="small">Testperiode 2022–nu: ${pct(t.cagr)} per jaar tegenover ${pct(tb.cagr)}; max. daling ${pct(t.maxDrawdown)} tegenover ${pct(tb.maxDrawdown)}.</div>` : "");
 
   const names = ["Hele periode", "T/m 2021", "2022–nu"];
   $("stats").innerHTML = "<tr><th></th><th>Strategie</th><th>ACWI</th><th>Max. daling strat.</th><th>ACWI</th></tr>" +
-    [null, 0, 1].map((part, j) => {
-      const a = seg(s.twr, part), c = seg(b.twr, part);
+    [null, 0, 1].map((part2, j) => {
+      const a = seg(s.twr, part2), c = seg(b.twr, part2);
       if (!a) return `<tr><td>${names[j]}</td><td colspan="4">te kort</td></tr>`;
       return `<tr><td>${names[j]}</td><td>${pct(a.cagr)}</td><td>${pct(c.cagr)}</td><td>${pct(a.maxDrawdown)}</td><td>${pct(c.maxDrawdown)}</td></tr>`;
     }).join("");
 
-  const total = s.value.at(-1);
+  const total = sv.at(-1);
   const rows = data.sectors.map((name, i) => ({ name, v: s.sectorValuesNow[i] }))
     .filter((r) => r.v > 1e-9).sort((a, c) => c.v - a.v);
   rows.push({ name: "ACWI-ETF", v: s.acwiValueNow });
+  if (s.cashNow > 0) rows.push({ name: "Cash (nog te beleggen)", v: s.cashNow });
   $("mix").innerHTML = "<tr><th>Positie</th><th>Waarde</th><th>Gewicht</th></tr>" +
-    rows.map((r) => `<tr><td>${r.name}</td><td>${eur(r.v * amt)}</td><td>${(r.v / total * 100).toFixed(1)}%</td></tr>`).join("");
+    rows.map((r) => `<tr><td>${r.name}</td><td>${eur(r.v)}</td><td>${(r.v / total * 100).toFixed(1)}%</td></tr>`).join("");
 }
 
-for (const id of ["n", "m", "cap", "amt"]) $(id).addEventListener("input", update);
+for (const id of ["n", "m", "cap", "amt", "every"]) $(id).addEventListener("input", update);
 update();
 </script>
 </body></html>
