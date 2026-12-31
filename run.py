@@ -34,7 +34,8 @@ SECTOR_ETFS = {
     "Communicatiediensten": ["XWTS.DE"],
     "Vastgoed": ["IQQ6.DE"],  # benadering: FTSE EPRA-index, geen MSCI World-sector-ETF gevonden
 }
-BENCHMARK = ["IUSQ.DE", "EUNL.DE"]  # iShares MSCI ACWI (Xetra); reserve: MSCI World
+# SPDR MSCI ACWI (Xetra, 0,12% beurstaks); reserves: iShares MSCI ACWI, iShares Core MSCI World
+BENCHMARK = ["SPYY.DE", "IUSQ.DE", "EUNL.DE"]
 TOP_N, EXIT_RANK = 3, 5
 
 
@@ -166,9 +167,11 @@ def write_shift(prices: pd.DataFrame, bench: pd.Series, holdings: dict, out: Pat
     weights = holdings.get("sectoren", {}) if holdings.get("ok") else {}
     pm, bm, acwi, _ = shift.prepare(prices, bench, weights)
     costs = {"0,12%": 0.0012 + backtest_page.OTHER_COSTS, "1,32%": 0.0132 + backtest_page.OTHER_COSTS}
-    (out / "data.json").write_text(json.dumps(shift.export_data(pm, bm, acwi, costs, backtest_page.CUT)))
+    data = shift.export_data(pm, bm, acwi, costs, backtest_page.CUT)
+    data["no_buy"] = list(dca.NO_BUY)
+    (out / "data.json").write_text(json.dumps(data))
     (out / "reference.json").write_text(json.dumps(shift.export_reference(pm, bm, acwi, costs["1,32%"])))
-    (out / "reference_dca.json").write_text(json.dumps(dca.export_reference(pm, bm, costs["1,32%"])))
+    (out / "reference_dca.json").write_text(json.dumps(dca.export_reference(pm, bm)))
     for f in ("shift.html", "shift.js", "dca.html", "dca.js"):
         shutil.copy(Path("web") / f, out / f)
 

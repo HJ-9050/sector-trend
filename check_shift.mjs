@@ -26,11 +26,15 @@ for (const r of read(refPath)) {
 
 if (dcaPath) {
   for (const r of read(dcaPath)) {
-    const js = r.kind === "dca"
-      ? runDca(data, { n: r.n, m: r.m, cap: r.cap, costRate: r.cost_rate })
-      : benchDca(data, { costRate: r.cost_rate });
-    compare(js.value, r.value, `${r.kind} waarde`);
-    compare(js.twr, r.twr, `${r.kind} rendement`);
+    const p = { n: r.n, m: r.m, cap: r.cap, amount: r.amount, every: r.every, market: r.market,
+                noBuy: data.no_buy || [] };
+    const js = runDca(data, p);
+    compare(js.value, r.value, "inleg waarde");
+    compare(js.twr, r.twr, "inleg rendement");
+    worst = Math.max(worst, Math.abs(js.costsPaid / r.costs_paid - 1));
+    const b = benchDca(data, p);
+    compare(b.value, r.bench_value, "ACWI-inleg waarde");
+    compare(b.twr, r.bench_twr, "ACWI-inleg rendement");
     count++;
   }
 }
